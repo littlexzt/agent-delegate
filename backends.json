@@ -1,0 +1,31 @@
+{
+  "_readme": "每个 backend 描述一个外部 agent CLI 的无交互调用方式。add/修改 backend 后请按 README「新增 backend」清单实测通过再提交。",
+  "backends": {
+    "codebuddy": {
+      "label": "CodeBuddy",
+      "bin": ["codebuddy", "cbc"],
+      "bin_env": "CODEBUDDY_BIN",
+      "base_args": ["-p", "-y", "--output-format", "json"],
+      "options": {
+        "max_turns": "--max-turns",
+        "model": "--model",
+        "fallback_model": "--fallback-model",
+        "effort": "--effort",
+        "resume": "--resume",
+        "session_id": "--session-id",
+        "add_dir": "--add-dir",
+        "json_schema": "--json-schema"
+      },
+      "output_mode": "event_stream",
+      "result": {
+        "type_field": "type",
+        "type_value": "result",
+        "subtype_field": "subtype",
+        "success_subtype": "success",
+        "is_error_field": "is_error"
+      },
+      "auth_pattern": "401\\s+Authentication\\s+required|auth_expired|Please use /login",
+      "login_hint": "请用户在交互终端运行 codebuddy 后输入 /login 重新登录；不要自动循环重试。"
+    }
+  }
+}
