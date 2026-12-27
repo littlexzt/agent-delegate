@@ -9,3 +9,5 @@ __pycache__/
 
 # 委派运行目录（--out-dir 建议放在仓库外；若手动建在仓库内则忽略）
 runs/
+
+prompts.md
