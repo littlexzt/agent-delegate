@@ -67,9 +67,11 @@ def _skill_visibility_warnings(home: Path | None = None, start_dir: Path | None 
     start = Path.cwd() if start_dir is None else Path(start_dir)
     warnings: list[str] = []
     link = home_dir / ".claude" / "skills" / "agent-delegate"
+    setup_hint = Path(__file__).resolve().parent / "setup.py"
     if not link.exists():
         warnings.append(
-            f"未发现 {link}；Claude Code 可能无法发现 agent-delegate skill（安装方式见 README）"
+            f"未发现 {link}；Claude Code 可能无法发现 agent-delegate skill"
+            f"（可运行 python3 {setup_hint} 复建，见 README）"
         )
     candidates = [home_dir / ".claude" / "settings.json"]
     seen: set[Path] = set()
@@ -91,7 +93,8 @@ def _skill_visibility_warnings(home: Path | None = None, start_dir: Path | None 
             if isinstance(value, str) and value.lower() in ("name-only", "off"):
                 warnings.append(
                     f"{path} 中 skillOverrides.agent-delegate={value!r} 会隐藏 skill 描述/禁用自动触发；"
-                    "请移除该覆盖，否则主 agent 很可能不会使用本 skill"
+                    f"请移除该覆盖（或对工作区根目录运行 python3 {setup_hint} --workspace <工作区>），"
+                    "否则主 agent 很可能不会使用本 skill"
                 )
     return warnings
 

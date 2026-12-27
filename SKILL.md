@@ -20,7 +20,9 @@ description: >-
 
 本 skill **只安装给 Claude**（软链接在 `~/.claude/skills/agent-delegate`），不要链接到
 其他 agent 的 skills 目录；脚本通过 `never_delegate`、提示词边界和 `AGENT_DELEGATE_DEPTH`
-拒绝递归/互相派活。
+拒绝递归/互相派活。换机/换工作区时运行 `python3 scripts/setup.py` 可幂等复建软链、工作区
+`CLAUDE.md`（模板在 `setup/CLAUDE.md`）并移除 `.claude/settings.local.json` 中
+`skillOverrides.agent-delegate` 的 `name-only`/`off` 覆盖（保留其他设置），详见 README。
 
 ## 核心原则：把时间花在哪里
 

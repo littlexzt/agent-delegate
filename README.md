@@ -21,27 +21,72 @@ Claude Code 作为**主 agent** 时的任务编排与派活 skill：主 agent �
 ├── scripts/
 │   ├── delegate.py   # 主封装脚本（自动路由、模型解析、失败切换、防递归、自验门槛注入、历史）
 │   ├── probe.py      # 本机环境探测（--probe / --status）
+│   ├── setup.py      # 新机器/新工作区复建配套（软链 + CLAUDE.md + settings.local.json，幂等）
 │   └── state_lib.py  # state/history/模型匹配工具（stdlib only）
+├── setup/
+│   └── CLAUDE.md     # 工作区级 CLAUDE.md 模板（主 agent 协作规则）
 ├── state/            # 本机运行状态与历史（已 gitignore）
 └── tests/
     ├── fake_agent.py
     ├── fake_probe_cli.py
     ├── test_delegate.py
     ├── test_probe.py
+    ├── test_setup.py
     └── test_state_lib.py
 ```
 
-## 安装（只给 Claude）
+## 安装与配套复建（只给 Claude）
+
+在另一台机器 / 新工作区复建同一套效果，一条命令即可（幂等，可反复运行）：
+
+```bash
+# 1) 把仓库放到 ~/my_workspace/agent-delegate（clone、拷贝或 rsync 均可）
+# 2) 先预演检查，再执行
+python3 ~/my_workspace/agent-delegate/scripts/setup.py --check
+python3 ~/my_workspace/agent-delegate/scripts/setup.py
+# 3) 探测本机已安装/已登录的外部 agent CLI
+python3 ~/.claude/skills/agent-delegate/scripts/delegate.py --probe
+```
+
+`setup.py` 默认把 skill 仓库的上级目录作为工作区（仓库在 `~/my_workspace/agent-delegate`
+时即 `~/my_workspace`），依次做三件事：
+
+1. **skill 软链**：创建 `~/.claude/skills/agent-delegate -> <skill 仓库>`；已指向别处会更新；
+   若该路径已存在非软链目录/文件则拒绝，需加 `--force`（会先备份为 `.bak-<时间戳>`）。
+2. **工作区 `CLAUDE.md`**：写入与 `setup/CLAUDE.md` 相同的内容，让主 agent 开场就知道按
+   `agent-delegate` 分工；已有不同内容的 `CLAUDE.md` 默认保留（提示 `[keep]`），加 `--force`
+   会先备份再覆盖。
+3. **工作区 `.claude/settings.local.json`**：文件不存在时创建 `{}`；已存在时解析 JSON，
+   仅移除 `skillOverrides.agent-delegate` 为 `name-only` / `off` 的覆盖（空的 `skillOverrides`
+   一并清理），其他配置原样保留；非法 JSON 报错不改动。
+
+可用参数：`--workspace DIR`、`--home DIR`、`--skill-link PATH`、`--check`（只检查，
+需要变更返回 1）、`--force`。脚本最后复用 `delegate.py` 的可见性检查，若仍有遗留
+`WARNING`（例如 `~/.claude/settings.json` 里也有覆盖）返回 1 并提示处理。
+
+手动等价步骤：
 
 ```bash
 mkdir -p ~/.claude/skills
 ln -sfn ~/my_workspace/agent-delegate ~/.claude/skills/agent-delegate
-python3 ~/.claude/skills/agent-delegate/scripts/delegate.py --probe
+cp ~/my_workspace/agent-delegate/setup/CLAUDE.md ~/my_workspace/CLAUDE.md
+mkdir -p ~/my_workspace/.claude && printf '{}\n' > ~/my_workspace/.claude/settings.local.json
+# 若 settings.local.json 已存在：保持合法 JSON，仅删掉 skillOverrides.agent-delegate
 ```
 
-`--status` / `--probe` 会检查软链是否存在、以及 `~/.claude/settings.json` 和工作目录各级
+`--status` / `--probe` 也会检查软链是否存在、以及 `~/.claude/settings.json` 和工作目录各级
 `.claude/settings.local.json` 是否把 `agent-delegate` 设成 `name-only` / `off`；命中时输出
-`WARNING`，按提示移除 `skillOverrides` 覆盖即可恢复自动触发。
+`WARNING`，运行 `setup.py` 或按提示手动移除覆盖即可恢复自动触发。
+
+### 这些配套设置是必需的吗？
+
+| 配套 | 是否必需 | 作用与说明 |
+| --- | --- | --- |
+| `~/.claude/skills/agent-delegate -> 仓库` | **必需** | Claude Code 只从 skills 目录发现 skill；缺软链时技能列表里根本没有它，`delegate.py` 脚本本身可单独运行但主 agent 不会自动用。 |
+| `skillOverrides.agent-delegate` **不存在**（或不为 `name-only` / `off`） | **必需（“移除该覆盖”必需）** | `name-only` 会把 description 隐藏，模型只看到名字、无法判断何时触发；`off` 直接禁用。`{}` 只是移除覆盖后的安全默认值，并非必须写入的特定配置；`settings.local.json` 里其他 permissions/settings 可原样保留。 |
+| 工作区 `CLAUDE.md`（`setup/CLAUDE.md`） | **推荐，影响稳定性** | 脚本不读取它，缺了也能跑；但它保证主 agent 每个会话都明确「非平凡任务先读/用 agent-delegate、什么该委派、自验门槛与验收要求」。没有它只能依赖 skill description 偶然匹配，触发与分工一致性会下降。 |
+| `~/.claude/settings.json` 的 `env`（API 地址/密钥/模型） | **与本 skill 无关** | 这是 Claude Code 自身的模型提供方配置，按目标机器的环境自行设置；包含密钥，**不要**复制进本仓库。 |
+| 外部 agent CLI（doubao / codebuddy / codex）的安装与登录 | **执行任务必需** | 不属于本仓库产物；`setup.py` 不安装它们，`delegate.py --probe` 探测后写本机 `state/host-<hostname>.json`，运行时可自动跳过未登录后端并切换候选。 |
 
 > 不要运行 `sync-skills.py`，也不要把本 skill 链接到 `~/.agents/skills`、
 > `~/.codex/skills`、`~/.codebuddy/skills` 等其他 agent 的目录：其他 agent 拿到
@@ -50,7 +95,8 @@ python3 ~/.claude/skills/agent-delegate/scripts/delegate.py --probe
 >
 > **别把 skill 设成 `name-only`**：`.claude/settings.local.json` 的
 > `{"skillOverrides": {"agent-delegate": "name-only"}}` 会把 description 藏掉，模型只看到
-> 名字，自动触发会失效。若技能列表里 `agent-delegate` 后面没有说明文字，先检查并移除该覆盖。
+> 名字，自动触发会失效。若技能列表里 `agent-delegate` 后面没有说明文字，运行
+> `scripts/setup.py` 或手动移除该覆盖。
 
 ## 快速开始
 
@@ -168,4 +214,5 @@ python3 -m unittest discover -s tests -v
 测试用 `tests/fake_agent.py`、`tests/fake_probe_cli.py` 模拟正常输出、doubao/codex 事件流、
 认证失效、超时、空输出、任务失败、参数透传、探测解析、模型匹配、自动选择/失败切换、
 禁止 claude、嵌套委派拦截、提示词边界、自验门槛注入（内联/文件/冲突/缺失）等，不依赖
-真实 agent CLI 与登录态。
+真实 agent CLI 与登录态；`test_setup.py` 覆盖新机器复建、`--check`、幂等、移除
+`name-only`/`off` 覆盖并保留其他配置、冲突/非法 JSON 等场景。
