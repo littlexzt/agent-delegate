@@ -1,8 +1,35 @@
 {
-  "_readme": "每个 backend 描述一个外部 agent CLI 的无交互调用方式。add/修改 backend 后请按 README「新增 backend」清单实测通过再提交。",
+  "_readme": "每个 backend 描述一个外部 agent CLI 的无交互调用方式；probe 描述如何探测版本/登录态/模型列表。add/修改 backend 后请按 README「新增 backend」清单实测通过再提交。",
+  "schema_version": 1,
+  "never_delegate": ["claude"],
+  "defaults": {
+    "timeout_seconds": 900,
+    "max_turns": 40,
+    "state_ttl_days": 7,
+    "model_preference": [
+      "deepseek-flash-4.1-1214",
+      "deepseek-flash-4.1",
+      "deepseek-v4.1-flash"
+    ],
+    "model_fallback_keywords": ["deepseek", "flash"]
+  },
+  "routing": {
+    "default": ["doubao", "codebuddy", "codex"],
+    "research": ["codebuddy", "doubao", "codex"],
+    "coding": ["doubao", "codebuddy", "codex"],
+    "media": ["doubao"],
+    "large_context": ["doubao", "codebuddy", "codex"]
+  },
   "backends": {
     "codebuddy": {
       "label": "CodeBuddy",
+      "verified": true,
+      "roles": ["research", "coding"],
+      "notes": [
+        "调研/只读分析用 --role research（偏好免费档 hy4.1-flash）。",
+        "实测登录 token 会较快过期：401 时进程仍 exit 0、stdout 为空，靠 wrapper 退出码 3 判断，不要看 $?。",
+        "认证过期只能由用户在交互终端运行 codebuddy 输入 /login 处理，不要循环重试。"
+      ],
       "bin": ["codebuddy", "cbc"],
       "bin_env": "CODEBUDDY_BIN",
       "base_args": ["-p", "-y", "--output-format", "json"],
@@ -24,8 +51,108 @@
         "success_subtype": "success",
         "is_error_field": "is_error"
       },
+      "role_models": {
+        "research": "hy4.1-flash"
+      },
       "auth_pattern": "401\\s+Authentication\\s+required|auth_expired|Please use /login",
-      "login_hint": "请用户在交互终端运行 codebuddy 后输入 /login 重新登录；不要自动循环重试。"
+      "login_hint": "请用户在交互终端运行 codebuddy 后输入 /login 重新登录；不要自动循环重试。",
+      "probe": {
+        "version_args": ["--version"],
+        "models": {
+          "mode": "help_regex",
+          "args": ["--help"],
+          "regex": "Currently supported:\\s*\\(([^)]+)\\)",
+          "separator": ","
+        },
+        "auth": {
+          "mode": "command",
+          "args": ["auth", "status"],
+          "ok_pattern": "已登录|登录成功|Logged in",
+          "fail_pattern": "401\\s+Authentication\\s+required|Not logged in|未登录|Please use /login"
+        }
+      }
+    },
+    "doubao": {
+      "label": "Doubao CLI",
+      "verified": true,
+      "roles": ["media", "coding", "large_context", "research"],
+      "notes": [
+        "媒体任务（生图、生视频、remotion 等）和 token 消耗量大的任务优先用 doubao。",
+        "输出为单行 JSON；正文在 result.content，session_id 在顶层；stderr 里的 [cli-chat] 日志属正常。",
+        "覆盖本机全部 skills 的问题：本 skill 只软链给 Claude，不要把 agent-delegate 链到其他 agent 的 skills 目录。"
+      ],
+      "bin": ["doubao"],
+      "bin_env": "DOUBAO_BIN",
+      "base_args": ["-p", "-", "--output-format", "json"],
+      "options": {
+        "model": "--model",
+        "effort": "--effort",
+        "resume": "--resume"
+      },
+      "output_mode": "event_stream",
+      "result": {
+        "type_field": "type",
+        "type_value": "result",
+        "subtype_field": "subtype",
+        "success_subtype": "success",
+        "is_error_field": "is_error",
+        "text_path": "result.content",
+        "session_id_field": "session_id"
+      },
+      "auth_pattern": "未登录|登录已过期|请先.*登录|401|Authentication required",
+      "login_hint": "请用户在交互终端运行 doubao login 完成登录后重试；不要自动循环重试。",
+      "probe": {
+        "version_args": ["--version"],
+        "models": {
+          "mode": "command_json",
+          "args": ["model", "list", "--json"],
+          "json_path": "result.models",
+          "id_field": "id",
+          "name_field": "name"
+        },
+        "auth": {
+          "mode": "command",
+          "args": ["auth", "status", "--verify"],
+          "ok_pattern": "登录成功|已登录",
+          "fail_pattern": "未登录|登录.*(失败|过期)|Not logged in"
+        }
+      }
+    },
+    "codex": {
+      "label": "Codex CLI",
+      "verified": false,
+      "roles": ["coding", "research"],
+      "notes": [
+        "本机已安装但未登录，输出格式基于 codex exec --json 文档实现、尚未在登录态实测；首次使用先跑只读小任务验证。",
+        "prompt 通过 stdin 传入；sandbox 固定 workspace-write，如需额外目录用 --add-dir。"
+      ],
+      "bin": ["codex"],
+      "bin_env": "CODEX_BIN",
+      "base_args": ["exec", "--json", "--skip-git-repo-check", "--color", "never", "--sandbox", "workspace-write"],
+      "options": {
+        "model": "--model",
+        "effort": "--effort",
+        "add_dir": "--add-dir"
+      },
+      "output_mode": "codex_json",
+      "result": {
+        "type_field": "type",
+        "type_value": "result",
+        "subtype_field": "subtype",
+        "success_subtype": "success",
+        "is_error_field": "is_error"
+      },
+      "auth_pattern": "Not logged in|Please log in|401|authentication",
+      "login_hint": "请用户在交互终端运行 codex login 完成登录后重试；不要自动循环重试。",
+      "probe": {
+        "version_args": ["--version"],
+        "auth": {
+          "mode": "command",
+          "args": ["login", "status"],
+          "ok_pattern": "Logged in|已登录",
+          "fail_pattern": "Not logged in|未登录|401"
+        }
+      }
     }
   }
 }
