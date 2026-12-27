@@ -91,6 +91,42 @@ def main() -> int:
     if mode == "echo_args":
         print(json.dumps([result_event(result=" ".join(sys.argv[1:]))], ensure_ascii=False))
         return 0
+    if mode == "doubao":
+        event = {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "session_id": "s-doubao",
+            "result": {"type": "text", "content": "DOUBAO OK"},
+            "tool_calls": [],
+        }
+        print(json.dumps(event, ensure_ascii=False))
+        return 0
+    if mode == "codex":
+        events = [
+            {"type": "thread.started", "thread_id": "t-codex"},
+            {"type": "turn.started"},
+            {"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": "CODEX OK"}},
+            {"type": "turn.completed", "usage": {"input_tokens": 3, "output_tokens": 4}},
+        ]
+        for event in events:
+            print(json.dumps(event, ensure_ascii=False))
+        return 0
+    if mode == "codex_fail":
+        events = [
+            {"type": "thread.started", "thread_id": "t-codex-fail"},
+            {"type": "turn.failed", "error": {"message": "quota exceeded"}},
+        ]
+        for event in events:
+            print(json.dumps(event, ensure_ascii=False))
+        return 0
+    if mode == "echo_env":
+        print(json.dumps([result_event(result=f"DEPTH={os.environ.get('AGENT_DELEGATE_DEPTH')}")], ensure_ascii=False))
+        return 0
+    if mode == "auth_401":
+        # 模拟认证失败但进程退出 0、无 result 事件
+        print("401 Authentication required. Please use /login", file=sys.stderr)
+        return 0
 
     print(f"unknown mode: {mode}", file=sys.stderr)
     return 2
